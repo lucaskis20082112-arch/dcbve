@@ -1,5 +1,5 @@
 """One-shot VicEmergency check for GitHub Actions. No extra packages. Unofficial backup only."""
-import json, math, os, time, urllib.error, urllib.request
+import gzip, json, math, os, time, urllib.error, urllib.request
 from pathlib import Path
 
 FEED = "https://emergency.vic.gov.au/public/osom-geojson.json"
@@ -66,7 +66,10 @@ def request(url, body=None, headers=None):
     for _ in range(5):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return json.load(r)
+                raw = r.read()
+                if raw[:2] == b"\x1f\x8b":   # gzip
+                    raw = gzip.decompress(raw)
+                return json.loads(raw)
         except urllib.error.HTTPError as ex:
             if ex.code != 429:
                 raise
