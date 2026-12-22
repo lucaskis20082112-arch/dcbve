@@ -1,5 +1,6 @@
 """One-shot VicEmergency check for GitHub Actions. No extra packages. Unofficial backup only."""
 import gzip, json, math, os, re, time, urllib.error, urllib.request
+from datetime import datetime
 from pathlib import Path
 
 FEED = "https://emergency.vic.gov.au/public/osom-geojson.json"
@@ -77,12 +78,33 @@ def request(url, body=None, headers=None):
     raise RuntimeError("Still rate limited")
 
 
+MAX_AGE_HOURS = 2   # incidents not updated for this long are skipped; warnings always show
+
+
+def when(p):
+    try:
+        return datetime.fromisoformat(str(p.get("updated")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def current(p):
+    if p.get("feedType") == "warning" or p.get("category2") == "Total Fire Ban" or when(p) is None:
+        return True
+    return time.time() - when(p) < MAX_AGE_HOURS * 3600
+
+
 def message(p):
-    text = p.get("webHeadline") or p.get("sourceTitle") or p.get("name") or ""
-    lines = [f"**{p.get('category1', 'Incident')}: {p.get('location') or 'unknown location'}**", str(text)[:1000]]
-    lines += [f"{label}: {p[k]}" for label, k in (("Type", "category2"), ("Status", "status"), ("Updated", "updated")) if p.get(k)]
-    lines.append("Source: VicEmergency (unofficial) <https://emergency.vic.gov.au/respond/>")
-    return "\n".join(x for x in lines if x)[:2000]
+    kind = p.get("category2") or p.get("category1") or "Incident"
+    place = p.get("location") or "unknown location"
+    stamp = f"<t:{int(when(p))}:t> (<t:{int(when(p))}:R>)" if when(p) else None   # Discord shows local time
+    if kind == "Total Fire Ban":
+        return f"🚫 **Total Fire Ban**\n{place}"[:2000]
+    warning = p.get("feedType") == "warning"
+    title = f"🚨 **{p.get('category1', 'Warning')}: {place}**" if warning else f"🔥 **{place}**"
+    detail = " · ".join(str(x) for x in (kind, None if warning else p.get("status"), stamp) if x)
+    headline = str(p.get("webHeadline") or (p.get("sourceTitle") if warning else "") or "")[:500]
+    return "\n".join(x for x in (title, headline, detail) if x)[:2000]
 
 
 def main():
@@ -101,7 +123,7 @@ def main():
     seen = json.loads(SEEN_FILE.read_text()) if SEEN_FILE.exists() else []
     items = [f["properties"] for f in request(FEED)["features"]
              if f["properties"].get("feedType") != "burn-area" and nearby(f)]
-    for p in sorted(items, key=rank):
+    for p in sorted(filter(current, items), key=lambda p: (-rank(p), when(p) or 0)):
         if key(p) in seen:
             continue
         request(url, json.dumps({"content": message(p), "allowed_mentions": {"parse": []}}).encode(), headers)
