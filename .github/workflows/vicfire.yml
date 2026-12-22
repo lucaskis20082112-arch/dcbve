@@ -1,0 +1,28 @@
+name: vicfire
+on:
+  workflow_dispatch:
+  repository_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vicfire
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 vicfire_once.py
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+      - name: Save what has been posted
+        if: always()
+        run: |
+          [ -f seen.json ] || exit 0
+          git config user.name vicfire
+          git config user.email vicfire@users.noreply.github.com
+          git add -f seen.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update seen alerts"
+          git pull --rebase && git push
