@@ -1,5 +1,5 @@
 """One-shot VicEmergency check for GitHub Actions. No extra packages. Unofficial backup only."""
-import gzip, json, math, os, time, urllib.error, urllib.request
+import gzip, json, math, os, re, time, urllib.error, urllib.request
 from pathlib import Path
 
 FEED = "https://emergency.vic.gov.au/public/osom-geojson.json"
@@ -86,8 +86,18 @@ def message(p):
 
 
 def main():
-    url = f"https://discord.com/api/v10/channels/{os.environ['CHANNEL_ID']}/messages"
-    headers = {"Authorization": f"Bot {os.environ['DISCORD_TOKEN']}", "Content-Type": "application/json"}
+    target = os.environ.get("CHANNEL_ID", "").strip()
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    hook = next((v for v in (target, token) if "/api/webhooks/" in v), None)
+    headers = {"Content-Type": "application/json"}
+    if hook:   # webhook URL: no bot token needed
+        url = hook.split("?")[0] + "?wait=true"
+    else:
+        ids = re.findall(r"\d{17,20}", target)   # last number works for channel links too
+        if not ids or not token:
+            raise SystemExit("Check the CHANNEL_ID and DISCORD_TOKEN secrets: one is empty or not valid.")
+        url = f"https://discord.com/api/v10/channels/{ids[-1]}/messages"
+        headers["Authorization"] = f"Bot {token}"
     seen = json.loads(SEEN_FILE.read_text()) if SEEN_FILE.exists() else []
     items = [f["properties"] for f in request(FEED)["features"]
              if f["properties"].get("feedType") != "burn-area" and nearby(f)]
