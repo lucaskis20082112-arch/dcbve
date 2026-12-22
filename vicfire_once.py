@@ -94,6 +94,15 @@ def current(p):
     return time.time() - when(p) < MAX_AGE_HOURS * 3600
 
 
+def icon(p):
+    text = f"{p.get('category1')} {p.get('category2')}".lower()
+    for word, symbol in (("fire", "🔥"), ("flood", "🌊"), ("tree", "🌳"), ("storm", "⛈️"), ("weather", "⛈️"),
+                         ("accident", "🚗"), ("rescue", "🚑"), ("medical", "🚑"), ("hazard", "☣️")):
+        if word in text:
+            return symbol
+    return "⚠️"
+
+
 def message(p):
     kind = p.get("category2") or p.get("category1") or "Incident"
     place = p.get("location") or "unknown location"
@@ -101,9 +110,11 @@ def message(p):
     if kind == "Total Fire Ban":
         return f"🚫 **Total Fire Ban**\n{place}"[:2000]
     warning = p.get("feedType") == "warning"
-    title = f"🚨 **{p.get('category1', 'Warning')}: {place}**" if warning else f"🔥 **{place}**"
+    title = f"🚨 **{p.get('category1', 'Warning')}: {place}**" if warning else f"{icon(p)} **{place}**"
     detail = " · ".join(str(x) for x in (kind, None if warning else p.get("status"), stamp) if x)
     headline = str(p.get("webHeadline") or (p.get("sourceTitle") if warning else "") or "")[:500]
+    if headline == p.get("category1"):
+        headline = ""   # already in the title
     return "\n".join(x for x in (title, headline, detail) if x)[:2000]
 
 
